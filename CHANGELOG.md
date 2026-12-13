@@ -1,0 +1,34 @@
+# Changelog
+
+## 1.0.0
+- **Phase 1, foundations:**
+  - Validated `Settings`, `SearchResult` / `Link` models, and a provider registry.
+- **Phase 2, provider robustness:**
+  - Retries with backoff and an in-memory TTL cache.
+  - Request logging.
+- **Phase 3, Telegram UX:**
+  - Paginated results, Back navigation, expired-button handling.
+  - Per-user cooldown.
+- **Phase 4, tests:**
+  - pytest suite, ruff, and a local mock API.
+- **Phase 5, deployment:**
+  - Webhook mode, Docker, GitHub Actions CI.
+- **Phase 6, admin and access control:**
+  - `ADMIN_IDS` and private mode.
+  - `/stats`, `/health`, `/whoami`, and error alerts to admins.
+- **Phase 7, persistence:**
+  - `state.json` for access lists and lifetime stats.
+  - Pickled search sessions.
+  - `/allow`, `/deny`, `/unblock`, `/users`.
+- **Phase 8, multiple providers:**
+  - Concurrent fan-out with merged, de-duplicated results.
+  - Quality-sorted links.
+  - A circuit breaker per provider.
+- **Phase 9, monitoring:**
+  - `/healthz`, `/readyz` and Prometheus `/metrics`.
+  - JSON logs with secret redaction.
+  - Admin alerts when a provider is paused or recovers.
+- **Phase 10, go-live:**
+  - `python bot.py --check` preflight and `--version`.
+  - Deployment guide (`DEPLOY.md`), plus systemd, Caddy and Prometheus examples.
+  - CI smoke test and Docker build.

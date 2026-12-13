@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import contextlib
 import html
@@ -174,7 +175,21 @@ def build_app(settings: Settings) -> Application:
     return app
 
 
-def main() -> None:
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="M-bot Telegram movie search bot")
+    parser.add_argument("--version", action="version", version=f"M-bot {__version__}")
+    parser.add_argument("--check", action="store_true", help="run pre-launch checks and exit")
+    parser.add_argument("--query", default="the", help="search text used by --check (default: %(default)s)")
+    parser.add_argument("--skip-telegram", action="store_true", help="with --check: don't contact Telegram")
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> None:
+    args = parse_args(argv)
+    if args.check:
+        import preflight
+
+        raise SystemExit(preflight.main(args.query, telegram=not args.skip_telegram))
     try:
         settings = Settings.from_env()
         secrets = [settings.bot_token, settings.api_key, settings.webhook_secret, settings.metrics_token]

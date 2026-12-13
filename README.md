@@ -20,6 +20,12 @@ pip install -r requirements.txt
 python bot.py
 ```
 
+Before going live, run the preflight check and read **[DEPLOY.md](DEPLOY.md)**:
+```bash
+python bot.py --check --query "a title your API has"
+```
+It checks config, the data folder, every provider (search, links, response shape) and the Telegram token. It ends with `READY` or `NOT READY`.
+
 ### Try it without a real API
 ```bash
 python scripts/mock_api.py              # serves http://localhost:8081
@@ -169,6 +175,8 @@ stats.py               usage counters (lifetime totals)
 storage.py             StateStore: state.json (access lists + stats), atomic writes
 monitoring.py          logging (text/JSON, secret redaction), /healthz /readyz /metrics server
 version.py             __version__
+preflight.py           `python bot.py --check` pre-launch checks
+deploy/                systemd unit, Caddy (webhook) and Prometheus examples
 access_policy.py       who may use the bot: .env settings + runtime /allow, /deny
 providers/
   base.py              BaseProvider interface + ProviderError
@@ -201,7 +209,7 @@ Handlers depend only on `BaseProvider` and the models, so nothing else changes.
 ```bash
 docker compose up -d --build
 ```
-For webhook mode, set `WEBHOOK_URL` and uncomment `ports` in `docker-compose.yml`.
+For webhook mode, see [DEPLOY.md](DEPLOY.md) (Option C).
 
 ## Development
 ```bash
