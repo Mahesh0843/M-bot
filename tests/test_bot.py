@@ -24,7 +24,8 @@ async def test_notify_admins_disabled(settings_factory):
 
 
 def test_build_app_registers_access_gate_first(settings_factory):
-    app = bot.build_app(settings_factory(bot_token="1:x"))
+    app = bot.build_app(settings_factory(bot_token="1:x", persistence=False))
     assert min(app.handlers) == -1
     assert isinstance(app.handlers[-1][0], TypeHandler)
-    assert "stats" in app.bot_data
+    assert app.bot_data["store"].path is None
+    assert app.persistence is None

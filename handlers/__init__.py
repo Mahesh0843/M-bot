@@ -13,7 +13,15 @@ from telegram.ext import (
 )
 
 from handlers.access import access_gate
-from handlers.admin import health_cmd, stats_cmd, whoami
+from handlers.admin import (
+    allow_cmd,
+    deny_cmd,
+    health_cmd,
+    stats_cmd,
+    unblock_cmd,
+    users_cmd,
+    whoami,
+)
 from handlers.callbacks import CALLBACK_PATTERN, on_callback, on_noop
 from handlers.search import on_text
 from handlers.start import help_cmd, start
@@ -27,6 +35,10 @@ def register(app: Application) -> None:
     app.add_handler(CommandHandler("whoami", whoami))
     app.add_handler(CommandHandler("stats", stats_cmd))
     app.add_handler(CommandHandler("health", health_cmd))
+    app.add_handler(CommandHandler("users", users_cmd))
+    app.add_handler(CommandHandler("allow", allow_cmd))
+    app.add_handler(CommandHandler("deny", deny_cmd))
+    app.add_handler(CommandHandler("unblock", unblock_cmd))
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("help", help_cmd))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, on_text))

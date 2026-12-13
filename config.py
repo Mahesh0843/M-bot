@@ -76,6 +76,9 @@ class Settings:
     access_mode: str = "public"
     health_path: str | None = None
     admin_alerts: bool = True
+    persistence: bool = True
+    data_dir: str = "data"
+    session_ttl: int = 86400
 
     @classmethod
     def from_env(cls, *, require_token: bool = True) -> Settings:
@@ -117,6 +120,10 @@ class Settings:
         if alerts_raw not in ("true", "false", "1", "0", "yes", "no", "on", "off"):
             raise ConfigError(f"ADMIN_ALERTS must be true or false, got {alerts_raw!r}")
 
+        persistence_raw = (os.getenv("PERSISTENCE") or "true").strip().lower()
+        if persistence_raw not in ("true", "false", "1", "0", "yes", "no", "on", "off"):
+            raise ConfigError(f"PERSISTENCE must be true or false, got {persistence_raw!r}")
+
         return cls(
             bot_token=token,
             api_base_url=base,
@@ -137,6 +144,9 @@ class Settings:
             access_mode=access_mode,
             health_path=health_path,
             admin_alerts=alerts_raw in ("true", "1", "yes", "on"),
+            persistence=persistence_raw in ("true", "1", "yes", "on"),
+            data_dir=(os.getenv("DATA_DIR") or cls.data_dir).strip(),
+            session_ttl=_int("SESSION_TTL", cls.session_ttl, minimum=60),
         )
 
     def is_admin(self, user_id: int | None) -> bool:

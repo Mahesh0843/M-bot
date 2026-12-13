@@ -46,20 +46,42 @@ Then send `sample` or `sintel` to your bot.
 | `ALLOWED_USER_IDS` | – | Extra users allowed when `ACCESS_MODE=private` |
 | `ADMIN_ALERTS` | `true` | Send unhandled errors to admins on Telegram, at most 1 per minute |
 | `HEALTH_PATH` | – | API endpoint that `/health` checks, e.g. `/health` |
+| `PERSISTENCE` | `true` | Save state to `DATA_DIR` |
+| `DATA_DIR` | `data` | Where `state.json` and `sessions.pickle` are stored |
+| `SESSION_TTL` | `86400` | Seconds before a search's buttons expire |
 
 ## Admin and access control
 1. Send `/whoami` to your bot to get your numeric Telegram ID.
 2. Put it in `.env` as `ADMIN_IDS=<your id>` and restart the bot.
 
 Admins get:
-- `/stats`: uptime, users seen, searches, link lookups, errors, denied users, cache size. The counters reset on restart.
+- `/stats`: uptime, users seen, searches, link lookups, errors, denied users, cache size. The counters are lifetime totals and survive restarts.
 - `/health`: the provider and API host, plus a live check of `HEALTH_PATH` if it's set. It also shows the last API success and the last API error.
 - **Error alerts**: unhandled exceptions are sent to each admin by DM, at most one per minute.
 - A command menu that includes `/stats` and `/health`. Each admin must `/start` the bot once to see it.
 
-To make the bot private, set `ACCESS_MODE=private`. After that, only `ADMIN_IDS` and `ALLOWED_USER_IDS` can use it. Everyone else is told the bot is private and shown their ID, which they can send you to be added. `/whoami` always works.
+To make the bot private, set `ACCESS_MODE=private`. After that, only admins and allowed users can use it. Everyone else is told the bot is private and shown their ID, which they can send you to be added. `/whoami` always works.
+
+### Managing users from Telegram
+| Command | Effect |
+|---|---|
+| `/allow <id> [id …]` | Give access, and lift any block |
+| `/deny <id> [id …]` | Remove access and block. Blocks work in public mode too |
+| `/unblock <id> [id …]` | Lift a block. In private mode, the user still needs `/allow` |
+| `/users` | List admins, allowed users (`.env` and `/allow`) and blocked users |
+
+Admins can't be blocked. Changes made with these commands are saved to `DATA_DIR/state.json` and survive restarts. `.env` lists (`ADMIN_IDS`, `ALLOWED_USER_IDS`) are still respected, but a `/deny` overrides `ALLOWED_USER_IDS`.
 
 Access checks run in a handler group (`-1`) before every other handler, in `handlers/access.py`.
+
+## Persistence
+With `PERSISTENCE=true` (the default), the bot stores two files in `DATA_DIR`:
+- **`state.json`**: users added with `/allow`, users blocked with `/deny`, and lifetime stats.
+  - It's readable JSON, written atomically and autosaved every 60 seconds and on shutdown.
+  - If the file is ever corrupt, it's moved to `state.json.corrupt` and the bot starts fresh.
+- **`sessions.pickle`**: each user's last search (python-telegram-bot `PicklePersistence`). Results buttons keep working after a restart until `SESSION_TTL` passes.
+
+Back up `state.json` to keep your access lists. `sessions.pickle` can be deleted at any time. In Docker, both files live on the `bot-data` volume.
 
 ### Expected API
 ```
@@ -76,7 +98,9 @@ models.py              SearchResult, Link
 keyboards.py           inline keyboards and callback-data formats
 handlers/              access (gate + admin_only), admin (/stats, /health, /whoami),
                        start, search, callbacks (pagination, links, back)
-stats.py               in-memory usage counters
+stats.py               usage counters (lifetime totals)
+storage.py             StateStore: state.json (access lists + stats), atomic writes
+access_policy.py       who may use the bot: .env settings + runtime /allow, /deny
 providers/
   base.py              BaseProvider interface + ProviderError
   api_provider.py      REST implementation (aiohttp, retries, cache)

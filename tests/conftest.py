@@ -7,10 +7,11 @@ import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 
+from access_policy import AccessPolicy
 from config import Settings
 from models import Link, SearchResult
 from providers.base import BaseProvider, ProviderError
-from stats import Stats
+from storage import StateStore
 
 
 @pytest.fixture
@@ -67,9 +68,16 @@ def fake_provider():
 
 @pytest.fixture
 def make_context(settings_factory):
-    def make(provider, per_page: int = 5, **settings_kw):
+    def make(provider, per_page: int = 5, store: StateStore | None = None, **settings_kw):
         settings = settings_factory(results_per_page=per_page, **settings_kw)
-        app = SimpleNamespace(bot_data={"provider": provider, "settings": settings, "stats": Stats()})
+        store = store or StateStore(None)
+        bot_data = {
+            "provider": provider,
+            "settings": settings,
+            "store": store,
+            "access": AccessPolicy(settings, store),
+        }
+        app = SimpleNamespace(bot_data=bot_data)
         return SimpleNamespace(application=app, user_data={})
 
     return make
