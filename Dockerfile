@@ -3,6 +3,6 @@ WORKDIR /app
 ENV PYTHONUNBUFFERED=1
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY bot.py ./
+COPY *.py ./
 COPY providers ./providers
 CMD ["python", "bot.py"]

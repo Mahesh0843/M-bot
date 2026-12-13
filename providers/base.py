@@ -1,22 +1,28 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Any
+
+from models import Link, SearchResult
+
+
+class ProviderError(Exception):
+    """Raised when a provider's backend fails or returns unexpected data."""
 
 
 class BaseProvider(ABC):
     """Contract every media provider must implement.
 
-    Add a new backend by subclassing this and swapping it in bot.py.
+    To add a backend: subclass this in providers/<name>.py and register it
+    in providers/__init__.py. Select it with PROVIDER=<name>.
     """
 
     @abstractmethod
-    async def search(self, query: str) -> list[dict[str, Any]]:
-        """Return results shaped like [{"title": "Movie Name", "id": "123"}]."""
+    async def search(self, query: str) -> list[SearchResult]:
+        """Return matching titles for a free-text query."""
 
     @abstractmethod
-    async def get_links(self, movie_id: str) -> list[dict[str, Any]]:
-        """Return links shaped like [{"quality": "4K", "url": "https://..."}]."""
+    async def get_links(self, movie_id: str) -> list[Link]:
+        """Return available links for a title id."""
 
     async def close(self) -> None:
         """Release resources (sessions, connections). Optional override."""
