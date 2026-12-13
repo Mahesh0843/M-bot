@@ -73,7 +73,8 @@ class ApiProvider(BaseProvider):
                 raise ProviderError("API returned invalid JSON") from exc
             if attempt < self.max_attempts:
                 await asyncio.sleep(self.backoff_base * 2 ** (attempt - 1))
-        raise ProviderError(f"API unavailable after {self.max_attempts} attempts: {last_error}") from last_error
+        msg = f"API unavailable after {self.max_attempts} attempts: {last_error}"
+        raise ProviderError(msg) from last_error
 
     async def search(self, query: str) -> list[SearchResult]:
         query = " ".join(query.split())

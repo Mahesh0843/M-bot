@@ -2,6 +2,7 @@
 
 Register new providers here; select one at runtime with PROVIDER=<name>.
 """
+
 from __future__ import annotations
 
 from config import ConfigError, Settings

@@ -70,13 +70,17 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         links = await get_provider(context).get_links(item.id)
     except ProviderError as exc:
         log.warning("get_links failed for %r: %s", item.id, exc)
-        await safe_edit(query, f"🎬 <b>{title}</b>\n\n⚠️ Couldn't fetch options. Please try again later.",
-                        back_keyboard(session.sid))
+        await safe_edit(
+            query,
+            f"🎬 <b>{title}</b>\n\n⚠️ Couldn't fetch options. Please try again later.",
+            back_keyboard(session.sid),
+        )
         return
 
     if not links:
-        await safe_edit(query, f"🎬 <b>{title}</b>\n\nNo options available for this title.",
-                        back_keyboard(session.sid))
+        await safe_edit(
+            query, f"🎬 <b>{title}</b>\n\nNo options available for this title.", back_keyboard(session.sid)
+        )
         return
 
     await safe_edit(query, f"🎬 <b>{title}</b>\n\nChoose an option:", links_keyboard(links, session.sid))

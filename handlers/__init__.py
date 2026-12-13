@@ -1,4 +1,5 @@
 """Telegram handlers. register() wires them onto an Application."""
+
 from __future__ import annotations
 
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, MessageHandler, filters

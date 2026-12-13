@@ -1,4 +1,5 @@
 """Application settings loaded from environment variables (.env supported)."""
+
 from __future__ import annotations
 
 import os
@@ -51,7 +52,7 @@ class Settings:
     log_level: str = "INFO"
 
     @classmethod
-    def from_env(cls, *, require_token: bool = True) -> "Settings":
+    def from_env(cls, *, require_token: bool = True) -> Settings:
         load_dotenv()
         token = os.getenv("BOT_TOKEN", "").strip()
         base = os.getenv("API_BASE_URL", "").strip().rstrip("/")

@@ -8,6 +8,7 @@
 <sid> identifies the search a message belongs to, so buttons on an older
 results message can't open titles from a newer search.
 """
+
 from __future__ import annotations
 
 import math
@@ -32,9 +33,7 @@ def clamp_page(page: int, total: int, per_page: int) -> int:
     return min(max(page, 0), page_count(total, per_page) - 1)
 
 
-def results_keyboard(
-    results: list[SearchResult], sid: int, page: int, per_page: int
-) -> InlineKeyboardMarkup:
+def results_keyboard(results: list[SearchResult], sid: int, page: int, per_page: int) -> InlineKeyboardMarkup:
     page = clamp_page(page, len(results), per_page)
     start = page * per_page
     rows = [

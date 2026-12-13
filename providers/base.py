@@ -24,5 +24,5 @@ class BaseProvider(ABC):
     async def get_links(self, movie_id: str) -> list[Link]:
         """Return available links for a title id."""
 
-    async def close(self) -> None:
+    async def close(self) -> None:  # noqa: B027 - optional hook, intentionally not abstract
         """Release resources (sessions, connections). Optional override."""

@@ -41,9 +41,7 @@ def results_text(session: SearchSession, pages: int) -> str:
     return f"🔎 <b>{count}</b> result{'s' if count != 1 else ''} for “{q}”{suffix}\nSelect a title:"
 
 
-async def safe_edit(
-    query: CallbackQuery, text: str, markup: InlineKeyboardMarkup | None = None
-) -> None:
+async def safe_edit(query: CallbackQuery, text: str, markup: InlineKeyboardMarkup | None = None) -> None:
     """Edit a message, ignoring Telegram's 'message is not modified' error."""
     try:
         await query.edit_message_text(
