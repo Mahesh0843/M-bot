@@ -1,50 +1,119 @@
-# M-bot: Telegram Movie Search Bot
+# M-bot
 
-Search any movie or series and get details, trailers and **where to watch it legally** in your country, with hints for services that stream in 4K.
-
-Data comes from [TMDB](https://www.themoviedb.org/). Streaming availability is provided by JustWatch through TMDB.
+M-bot is a modular Telegram bot that searches for movies through an external REST API you configure. It contains no scraping logic: every backend is a pluggable **provider**.
 
 ## Features
-- Send a title to get paginated search results across movies and TV
-- Title card: poster, rating, runtime, genres, cast, overview, ▶️ trailer
-- 📺 Where to watch: Stream / Free / Rent / Buy for your region, with 4K hints
-- ➕ Watchlist (`/watchlist`), 🎯 similar titles
-- `/trending`, `/upcoming`, `/lang te|hi|ta|ml|kn|en|ko|ja`
-- `/region` to switch country (default `IN`)
-- Inline mode: `@YourBot title` in any chat
+- Send a title to get paginated results (◀ Prev / Next ▶).
+- Tap a title to get one button per available quality, plus ⬅ Back.
+- Retries with exponential backoff, plus an in-memory TTL cache for API calls.
+- A per-user cooldown, and expired-button handling after restarts or newer searches.
+- Long polling or webhook mode, a Docker image and GitHub Actions CI.
 
-## Setup
-1. Create a bot with [@BotFather](https://t.me/BotFather) and copy the token. For inline mode, also send `/setinline` there.
-2. Get a free TMDB API key at themoviedb.org → Settings → API.
-3. Configure and run:
-   ```bash
-   cp .env.example .env   # fill in BOT_TOKEN and TMDB_API_KEY
-   python -m venv .venv && . .venv/bin/activate
-   pip install -r requirements.txt
-   python -m bot
+## Quick start
+```bash
+cp .env.example .env   # set BOT_TOKEN and API_BASE_URL
+python -m venv .venv && . .venv/bin/activate
+pip install -r requirements.txt
+python bot.py
+```
+
+### Try it without a real API
+```bash
+python scripts/mock_api.py              # serves http://localhost:8081
+API_BASE_URL=http://localhost:8081 python bot.py
+```
+Then send `sample` or `sintel` to your bot.
+
+## Configuration
+| Variable | Default | Purpose |
+|---|---|---|
+| `BOT_TOKEN` | — (required) | Token from @BotFather |
+| `API_BASE_URL` | — (required) | Base URL of your API |
+| `API_KEY` | – | Sent as `Authorization: Bearer …` |
+| `PROVIDER` | `api` | Registered provider name |
+| `SEARCH_PATH` | `/search` | Search endpoint (`?query=` is appended) |
+| `LINKS_PATH` | `/links/{movie_id}` | Links endpoint; must contain `{movie_id}` |
+| `REQUEST_TIMEOUT` | `15` | HTTP timeout, in seconds |
+| `CACHE_TTL` | `300` | Response cache, in seconds (`0` turns it off) |
+| `RESULTS_PER_PAGE` | `5` | Results per page |
+| `LOG_LEVEL` | `INFO` | Logging level |
+| `WEBHOOK_URL` | – | Public `https://` URL; when set, the bot uses webhooks instead of polling |
+| `WEBHOOK_PATH` | `/webhook` | Webhook path |
+| `WEBHOOK_SECRET` | – | Secret token that Telegram echoes back on each webhook request |
+| `PORT` | `8080` | Port the webhook server listens on |
+| `ADMIN_IDS` | – | Admin Telegram user IDs, comma-separated |
+| `ACCESS_MODE` | `public` | `public` lets anyone use the bot; `private` admits only admins and allowlisted users |
+| `ALLOWED_USER_IDS` | – | Extra users allowed when `ACCESS_MODE=private` |
+| `ADMIN_ALERTS` | `true` | Send unhandled errors to admins on Telegram, at most 1 per minute |
+| `HEALTH_PATH` | – | API endpoint that `/health` checks, e.g. `/health` |
+
+## Admin and access control
+1. Send `/whoami` to your bot to get your numeric Telegram ID.
+2. Put it in `.env` as `ADMIN_IDS=<your id>` and restart the bot.
+
+Admins get:
+- `/stats`: uptime, users seen, searches, link lookups, errors, denied users, cache size. The counters reset on restart.
+- `/health`: the provider and API host, plus a live check of `HEALTH_PATH` if it's set. It also shows the last API success and the last API error.
+- **Error alerts**: unhandled exceptions are sent to each admin by DM, at most one per minute.
+- A command menu that includes `/stats` and `/health`. Each admin must `/start` the bot once to see it.
+
+To make the bot private, set `ACCESS_MODE=private`. After that, only `ADMIN_IDS` and `ALLOWED_USER_IDS` can use it. Everyone else is told the bot is private and shown their ID, which they can send you to be added. `/whoami` always works.
+
+Access checks run in a handler group (`-1`) before every other handler, in `handlers/access.py`.
+
+### Expected API
+```
+GET {API_BASE_URL}{SEARCH_PATH}?query=<text>  -> [{"title": "Movie Name", "id": "123"}]
+GET {API_BASE_URL}{LINKS_PATH}                -> [{"quality": "4K", "url": "https://..."}]
+```
+The provider drops malformed items and any link that isn't `http(s)`.
+
+## Project layout
+```
+bot.py                 entry point: builds the Application, polling or webhook
+config.py              Settings loaded from the environment, with validation
+models.py              SearchResult, Link
+keyboards.py           inline keyboards and callback-data formats
+handlers/              access (gate + admin_only), admin (/stats, /health, /whoami),
+                       start, search, callbacks (pagination, links, back)
+stats.py               in-memory usage counters
+providers/
+  base.py              BaseProvider interface + ProviderError
+  api_provider.py      REST implementation (aiohttp, retries, cache)
+  cache.py             async TTL cache
+  __init__.py          provider registry (PROVIDER=<name>)
+scripts/mock_api.py    local fake API for development
+tests/                 pytest suite
+```
+
+## Adding a provider
+1. Create `providers/my_provider.py`:
+   ```python
+   from models import Link, SearchResult
+   from providers.base import BaseProvider
+
+
+   class MyProvider(BaseProvider):
+       def __init__(self, settings): ...
+       async def search(self, query) -> list[SearchResult]: ...
+       async def get_links(self, movie_id) -> list[Link]: ...
    ```
-   Or with Docker: `docker compose up -d --build`
+2. Register it in `providers/__init__.py`: `PROVIDERS["mine"] = MyProvider`.
+3. Run with `PROVIDER=mine`.
 
-For production you can set `WEBHOOK_URL` (a public HTTPS URL) to use webhooks instead of long polling.
+Handlers depend only on `BaseProvider` and the models, so nothing else changes.
 
-## Architecture
+## Docker
+```bash
+docker compose up -d --build
 ```
-bot/
-  __main__.py      entrypoint, dispatcher wiring, polling/webhook
-  config.py        settings from .env
-  handlers/        thin Telegram handlers (start, search, details, watchlist, discover, inline)
-  services/        tmdb.py (API client + cache + retries), watch.py (provider grouping, 4K hints)
-  storage/db.py    SQLite: users, watchlist, response cache with TTL
-  ui/              message formatters and inline keyboards
-  middlewares/     per-user throttling, user registration
-```
-Handlers call services and render through `ui/`. Services hold no Telegram types, so they can be tested with mocked HTTP.
+For webhook mode, set `WEBHOOK_URL` and uncomment `ports` in `docker-compose.yml`.
 
-## Tests
+## Development
 ```bash
 pip install -r requirements-dev.txt
 pytest
+ruff check . && ruff format --check .
 ```
 
-## Note on 4K
-TMDB doesn't report resolution per title. The "4K on some plans" label means the service offers 4K in general (for example, Netflix Premium or Prime Video). It doesn't guarantee that this specific title is available in 4K.
+Point the bot only at APIs whose content you're licensed to distribute.

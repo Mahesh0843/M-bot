@@ -2,6 +2,7 @@ services:
   bot:
     build: .
     env_file: .env
-    volumes:
-      - ./data:/app/data
     restart: unless-stopped
+    # Only needed for webhook mode:
+    # ports:
+    #   - "8080:8080"
