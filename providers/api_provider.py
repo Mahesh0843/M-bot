@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import logging
+import time
 from typing import Any
 from urllib.parse import quote
 
@@ -9,8 +11,11 @@ import aiohttp
 from config import Settings
 from models import Link, SearchResult
 from providers.base import BaseProvider, ProviderError
+from providers.cache import TTLCache
 
 log = logging.getLogger(__name__)
+
+RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
 
 
 class ApiProvider(BaseProvider):
@@ -21,6 +26,9 @@ class ApiProvider(BaseProvider):
       GET {base}/links/{movie_id}     -> [{"quality": "4K", "url": "https://..."}]
     """
 
+    max_attempts = 3
+    backoff_base = 0.5  # seconds; doubles each retry
+
     def __init__(self, settings: Settings) -> None:
         self.base_url = settings.api_base_url.rstrip("/")
         self.search_path = settings.search_path
@@ -28,6 +36,8 @@ class ApiProvider(BaseProvider):
         self.api_key = settings.api_key
         self._timeout = aiohttp.ClientTimeout(total=settings.request_timeout)
         self._session: aiohttp.ClientSession | None = None
+        self._search_cache: TTLCache[list[SearchResult]] = TTLCache(settings.cache_ttl)
+        self._links_cache: TTLCache[list[Link]] = TTLCache(settings.cache_ttl)
 
     def _get_session(self) -> aiohttp.ClientSession:
         if self._session is None or self._session.closed:
@@ -39,25 +49,47 @@ class ApiProvider(BaseProvider):
 
     async def _get_json(self, path: str, params: dict[str, str] | None = None) -> list[Any]:
         url = f"{self.base_url}{path}"
-        try:
-            async with self._get_session().get(url, params=params) as resp:
-                resp.raise_for_status()
-                data = await resp.json(content_type=None)
-        except (aiohttp.ClientError, TimeoutError, ValueError) as exc:
-            log.warning("API request to %s failed: %s", url, exc)
-            raise ProviderError(str(exc)) from exc
-        if not isinstance(data, list):
-            raise ProviderError("Unexpected API response: expected a JSON list")
-        return data
+        last_error: Exception | None = None
+        for attempt in range(1, self.max_attempts + 1):
+            started = time.perf_counter()
+            try:
+                async with self._get_session().get(url, params=params) as resp:
+                    elapsed = (time.perf_counter() - started) * 1000
+                    log.info("GET %s -> %s (%.0f ms, attempt %d)", path, resp.status, elapsed, attempt)
+                    if resp.status in RETRY_STATUSES:
+                        last_error = ProviderError(f"HTTP {resp.status}")
+                    else:
+                        resp.raise_for_status()
+                        data = await resp.json(content_type=None)
+                        if not isinstance(data, list):
+                            raise ProviderError("Unexpected API response: expected a JSON list")
+                        return data
+            except aiohttp.ClientResponseError as exc:  # non-retryable 4xx
+                raise ProviderError(f"HTTP {exc.status}") from exc
+            except (aiohttp.ClientError, TimeoutError) as exc:
+                log.warning("GET %s failed (attempt %d): %s", path, attempt, exc or type(exc).__name__)
+                last_error = exc
+            except ValueError as exc:  # invalid JSON
+                raise ProviderError("API returned invalid JSON") from exc
+            if attempt < self.max_attempts:
+                await asyncio.sleep(self.backoff_base * 2 ** (attempt - 1))
+        raise ProviderError(f"API unavailable after {self.max_attempts} attempts: {last_error}") from last_error
 
     async def search(self, query: str) -> list[SearchResult]:
-        raw = await self._get_json(self.search_path, {"query": query})
-        return parse_results(raw)
+        query = " ".join(query.split())
+
+        async def fetch() -> list[SearchResult]:
+            return parse_results(await self._get_json(self.search_path, {"query": query}))
+
+        return await self._search_cache.get_or_set(query.casefold(), fetch)
 
     async def get_links(self, movie_id: str) -> list[Link]:
         path = self.links_path.format(movie_id=quote(str(movie_id), safe=""))
-        raw = await self._get_json(path)
-        return parse_links(raw)
+
+        async def fetch() -> list[Link]:
+            return parse_links(await self._get_json(path))
+
+        return await self._links_cache.get_or_set(str(movie_id), fetch)
 
     async def close(self) -> None:
         if self._session and not self._session.closed:
