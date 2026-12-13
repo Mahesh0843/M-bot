@@ -54,7 +54,7 @@ def test_invalid(monkeypatch, name, value, match):
 def test_unknown_provider(settings_factory):
     from providers import get_provider
 
-    with pytest.raises(ConfigError, match="Unknown PROVIDER"):
+    with pytest.raises(ConfigError, match="Unknown provider type"):
         get_provider(settings_factory(provider="nope"))
 
 

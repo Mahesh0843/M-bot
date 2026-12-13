@@ -6,10 +6,13 @@ M-bot is a modular Telegram bot that searches for movies through an external RES
 - Send a title to get paginated results (◀ Prev / Next ▶).
 - Tap a title to get one button per available quality, plus ⬅ Back.
 - Retries with exponential backoff, plus an in-memory TTL cache for API calls.
+- Several APIs at once: merged, de-duplicated results, with a circuit breaker per provider.
 - A per-user cooldown, and expired-button handling after restarts or newer searches.
 - Long polling or webhook mode, a Docker image and GitHub Actions CI.
 
 ## Quick start
+Requires Python 3.11+.
+
 ```bash
 cp .env.example .env   # set BOT_TOKEN and API_BASE_URL
 python -m venv .venv && . .venv/bin/activate
@@ -28,7 +31,7 @@ Then send `sample` or `sintel` to your bot.
 | Variable | Default | Purpose |
 |---|---|---|
 | `BOT_TOKEN` | — (required) | Token from @BotFather |
-| `API_BASE_URL` | — (required) | Base URL of your API |
+| `API_BASE_URL` | — (required unless `PROVIDERS` is set) | Base URL of your API |
 | `API_KEY` | – | Sent as `Authorization: Bearer …` |
 | `PROVIDER` | `api` | Registered provider name |
 | `SEARCH_PATH` | `/search` | Search endpoint (`?query=` is appended) |
@@ -49,6 +52,39 @@ Then send `sample` or `sintel` to your bot.
 | `PERSISTENCE` | `true` | Save state to `DATA_DIR` |
 | `DATA_DIR` | `data` | Where `state.json` and `sessions.pickle` are stored |
 | `SESSION_TTL` | `86400` | Seconds before a search's buttons expire |
+| `PROVIDERS` | – | Comma-separated provider names, for using several APIs (see below) |
+| `AGGREGATE_TIMEOUT` | `20` | Seconds to wait for each provider before going ahead without it |
+| `BREAKER_THRESHOLD` | `3` | Consecutive failures that pause a provider |
+| `BREAKER_COOLDOWN` | `60` | Seconds a paused provider is skipped |
+
+## Multiple providers
+Set `PROVIDERS` to use several APIs at once:
+```
+PROVIDERS=main,backup
+PROVIDER_MAIN_BASE_URL=https://api-one.example.com
+PROVIDER_BACKUP_BASE_URL=https://api-two.example.com
+PROVIDER_BACKUP_LABEL=Mirror
+```
+Per-provider settings: `PROVIDER_<NAME>_` followed by `BASE_URL` (required), `TYPE` (default `api`), `LABEL`, `API_KEY`, `SEARCH_PATH`, `LINKS_PATH`, `HEALTH_PATH` or `TIMEOUT`. When `PROVIDERS` is set, `API_BASE_URL`, `API_KEY` and the path settings are ignored.
+
+How it works (`providers/multi.py`):
+- **Search**:
+  - Every provider is asked at the same time.
+  - Results are interleaved in `PROVIDERS` order: the first result from each provider, then the second, and so on.
+  - Results are merged by title, ignoring case, accents and punctuation. "Dune: Part Two" and "DUNE – part two" become one button that remembers each provider's ID.
+- **Links**:
+  - Only the providers that had the title are asked.
+  - Duplicate URLs are dropped and the rest are sorted best quality first (4K, 1080p, 720p, …).
+  - Each link is tagged with its provider, e.g. `4K · Mirror`.
+- **Failures**:
+  - A provider that errors or misses `AGGREGATE_TIMEOUT` is left out, and the others' answers are shown.
+  - After `BREAKER_THRESHOLD` failures in a row, a provider is skipped for `BREAKER_COOLDOWN` seconds, then tried again.
+  - The user sees an error only if every provider fails.
+- **`/health`** shows each provider's status, live check, success and failure counts, and last error.
+
+The title merge has a limit: two different films with the same title (a remake, say) become one result, and its links come from both. If your APIs return a year, adding it to the merge key would fix this.
+
+With a single provider (just `API_BASE_URL`), the bot behaves exactly as before.
 
 ## Admin and access control
 1. Send `/whoami` to your bot to get your numeric Telegram ID.
@@ -104,8 +140,9 @@ access_policy.py       who may use the bot: .env settings + runtime /allow, /den
 providers/
   base.py              BaseProvider interface + ProviderError
   api_provider.py      REST implementation (aiohttp, retries, cache)
+  multi.py             MultiProvider: fan-out, merge, circuit breakers
   cache.py             async TTL cache
-  __init__.py          provider registry (PROVIDER=<name>)
+  __init__.py          provider registry + get_provider() (one provider or MultiProvider)
 scripts/mock_api.py    local fake API for development
 tests/                 pytest suite
 ```

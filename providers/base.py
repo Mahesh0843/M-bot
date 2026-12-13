@@ -12,9 +12,13 @@ class ProviderError(Exception):
 class BaseProvider(ABC):
     """Contract every media provider must implement.
 
-    To add a backend: subclass this in providers/<name>.py and register it
-    in providers/__init__.py. Select it with PROVIDER=<name>.
+    To add a backend: subclass this in providers/<type>.py, register it in
+    providers/__init__.py, and select it with PROVIDER=<type> (single provider)
+    or PROVIDER_<NAME>_TYPE=<type> (multiple providers).
     """
+
+    name: str = "provider"  # unique id, e.g. "main"
+    label: str = "Provider"  # shown to users and admins
 
     @abstractmethod
     async def search(self, query: str) -> list[SearchResult]:
@@ -27,6 +31,10 @@ class BaseProvider(ABC):
     async def health(self) -> HealthReport:
         """Check the backend. Override to perform a real check."""
         return HealthReport(ok=None, detail="This provider has no health check.")
+
+    def members(self) -> list[BaseProvider]:
+        """The concrete backends behind this provider (itself, unless it aggregates)."""
+        return [self]
 
     def cache_size(self) -> int:
         """Number of cached entries, if the provider caches. Optional override."""

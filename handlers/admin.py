@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import html
 import logging
 import time
@@ -49,25 +50,44 @@ async def stats_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await update.effective_message.reply_html("\n".join(lines))
 
 
+_ICON = {True: "✅", False: "❌", None: "➖"}
+
+
+def _member_lines(provider, state) -> list[str]:
+    host = urlsplit(getattr(provider, "base_url", "")).netloc
+    head = f"<b>{html.escape(provider.label)}</b> (<code>{html.escape(provider.name)}</code>)"
+    if host:
+        head += f" → {html.escape(host)}"
+    lines = [head]
+    if state is not None:
+        latency = f", last {state.last_latency_ms:.0f} ms" if state.last_latency_ms is not None else ""
+        lines.append(
+            f"  Status: {html.escape(state.describe())} — {state.successes} ok, {state.failures} failed, "
+            f"{state.skipped} skipped{latency}"
+        )
+    if hasattr(provider, "last_ok_at"):
+        lines.append(f"  Last success: {_fmt_time(provider.last_ok_at)}")
+        last_err = provider.last_error
+        lines.append(f"  Last error: {html.escape(last_err) if last_err else 'none'}")
+    return lines
+
+
 @admin_only
 async def health_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    settings = get_settings(context)
     provider = get_provider(context)
-    report = await provider.health()
-    icon = {True: "✅", False: "❌", None: "➖"}[report.ok]
-    latency = f" ({report.latency_ms:.0f} ms)" if report.latency_ms is not None else ""
-    host = urlsplit(settings.api_base_url).netloc
-    lines = [
-        "<b>🩺 Health</b>",
-        f"Bot: ✅ running, uptime {get_stats(context).uptime()}",
-        f"Provider: <code>{html.escape(settings.provider)}</code> → {html.escape(host)}",
-        f"API check: {icon} {html.escape(report.detail)}{latency}",
-    ]
-    last_ok = getattr(provider, "last_ok_at", None)
-    last_err = getattr(provider, "last_error", None)
-    if hasattr(provider, "last_ok_at"):
-        lines.append(f"Last API success: {_fmt_time(last_ok)}")
-        lines.append(f"Last API error: {html.escape(last_err) if last_err else 'none'}")
+    members = provider.members()
+    states = getattr(provider, "state", {})
+    reports = await asyncio.gather(*(m.health() for m in members))
+
+    lines = ["<b>🩺 Health</b>", f"Bot: ✅ running, uptime {get_stats(context).uptime()}"]
+    if len(members) > 1:
+        overall = await provider.health()
+        lines.append(f"Providers: {_ICON[overall.ok]} {html.escape(overall.detail)}")
+    for member, report in zip(members, reports, strict=True):
+        latency = f" ({report.latency_ms:.0f} ms)" if report.latency_ms is not None else ""
+        lines.append("")
+        lines.extend(_member_lines(member, states.get(member.name)))
+        lines.append(f"  Check: {_ICON[report.ok]} {html.escape(report.detail)}{latency}")
     await update.effective_message.reply_html("\n".join(lines))
 
 

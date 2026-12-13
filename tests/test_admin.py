@@ -149,9 +149,10 @@ async def test_health_reports_provider_check(make_context, fake_provider):
         return HealthReport(ok=True, detail="GET /health -> HTTP 200", latency_ms=12.3)
 
     fake_provider.health = healthy
+    fake_provider.base_url = "https://api.test"
     ctx = private_ctx(make_context, fake_provider)
     upd = make_message_update("/health", uid=ADMIN)
     await health_cmd(upd, ctx)
     text = upd.message.reply_html.call_args.args[0]
-    assert "✅ GET /health -&gt; HTTP 200 (12 ms)" in text
+    assert "Check: ✅ GET /health -&gt; HTTP 200 (12 ms)" in text
     assert "api.test" in text
