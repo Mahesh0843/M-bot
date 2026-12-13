@@ -56,6 +56,10 @@ Then send `sample` or `sintel` to your bot.
 | `AGGREGATE_TIMEOUT` | `20` | Seconds to wait for each provider before going ahead without it |
 | `BREAKER_THRESHOLD` | `3` | Consecutive failures that pause a provider |
 | `BREAKER_COOLDOWN` | `60` | Seconds a paused provider is skipped |
+| `LOG_FORMAT` | `text` | `text`, or `json` for one JSON object per line |
+| `MONITOR_PORT` | `0` (off; `9090` in Docker) | Port for `/healthz`, `/readyz` and `/metrics` |
+| `MONITOR_HOST` | `127.0.0.1` | Set `0.0.0.0` so probes or Prometheus can reach it from outside |
+| `METRICS_TOKEN` | – | If set, `/metrics` requires `Authorization: Bearer <token>` |
 
 ## Multiple providers
 Set `PROVIDERS` to use several APIs at once:
@@ -85,6 +89,33 @@ How it works (`providers/multi.py`):
 The title merge has a limit: two different films with the same title (a remake, say) become one result, and its links come from both. If your APIs return a year, adding it to the merge key would fix this.
 
 With a single provider (just `API_BASE_URL`), the bot behaves exactly as before.
+
+## Monitoring
+Set `MONITOR_PORT` (the Docker image uses 9090) to start a small HTTP server inside the bot:
+
+| Endpoint | Use | Returns |
+|---|---|---|
+| `/healthz` | Liveness | `200 {"status":"ok","version":…,"uptime_seconds":…}` whenever the bot's event loop responds |
+| `/readyz` | Readiness | `200` while the bot is running and at least one provider is in rotation; `503` otherwise |
+| `/metrics` | Prometheus | Counters and gauges (below); protect it with `METRICS_TOKEN` if exposed |
+
+Metrics:
+- **Bot:** `mbot_up`, `mbot_build_info`, `mbot_uptime_seconds`.
+- **Activity (lifetime, persisted):**
+  - `mbot_updates_total`, `mbot_searches_total`, `mbot_empty_searches_total`, `mbot_link_lookups_total`
+  - `mbot_provider_errors_total`, `mbot_denied_total`, `mbot_errors_total`
+- **Users and cache:** `mbot_users_seen`, `mbot_allowed_users`, `mbot_blocked_users`, `mbot_cache_entries`.
+- **Per provider:**
+  - `mbot_provider_requests_total{provider,outcome}`, `mbot_provider_last_latency_seconds`
+  - `mbot_provider_in_rotation`, `mbot_provider_consecutive_failures`, `mbot_provider_skipped_total`
+
+**Logs:**
+- `LOG_FORMAT=json` writes one JSON object per line. The Docker image defaults to it.
+- The bot token, API keys, the webhook secret and the metrics token are replaced with `***` in every log line and traceback.
+
+**Alerts:** with several providers, admins get a DM when a provider is paused by its circuit breaker 🔴 and again when it recovers 🟢. These come on top of the error alerts from Phase 6.
+
+The Docker image has a `HEALTHCHECK` that calls `/healthz`, so `docker ps` shows the container as healthy or unhealthy.
 
 ## Admin and access control
 1. Send `/whoami` to your bot to get your numeric Telegram ID.
@@ -136,6 +167,8 @@ handlers/              access (gate + admin_only), admin (/stats, /health, /whoa
                        start, search, callbacks (pagination, links, back)
 stats.py               usage counters (lifetime totals)
 storage.py             StateStore: state.json (access lists + stats), atomic writes
+monitoring.py          logging (text/JSON, secret redaction), /healthz /readyz /metrics server
+version.py             __version__
 access_policy.py       who may use the bot: .env settings + runtime /allow, /deny
 providers/
   base.py              BaseProvider interface + ProviderError

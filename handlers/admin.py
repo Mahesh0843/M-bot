@@ -13,6 +13,7 @@ from telegram.ext import ContextTypes
 
 from handlers.access import admin_only
 from handlers.common import get_access, get_provider, get_settings, get_stats, get_store
+from version import __version__
 
 log = logging.getLogger(__name__)
 
@@ -36,6 +37,7 @@ async def stats_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         f"<b>📊 Bot stats</b> (since {_fmt_time(s.since)})",
         f"Uptime: {s.uptime()}",
         f"Access mode: {settings.access_mode}",
+        f"Updates: {s.updates}",
         f"Users seen: {len(s.users)}",
         f"Searches: {s.searches} ({s.empty_searches} with no results)",
         f"Link lookups: {s.link_lookups}",
@@ -79,7 +81,10 @@ async def health_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     states = getattr(provider, "state", {})
     reports = await asyncio.gather(*(m.health() for m in members))
 
-    lines = ["<b>🩺 Health</b>", f"Bot: ✅ running, uptime {get_stats(context).uptime()}"]
+    lines = [
+        "<b>🩺 Health</b>",
+        f"Bot: ✅ running v{__version__}, uptime {get_stats(context).uptime()}",
+    ]
     if len(members) > 1:
         overall = await provider.health()
         lines.append(f"Providers: {_ICON[overall.ok]} {html.escape(overall.detail)}")

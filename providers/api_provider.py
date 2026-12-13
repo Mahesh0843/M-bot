@@ -40,6 +40,9 @@ class ApiProvider(BaseProvider):
         self.health_path = config.health_path
         self.last_ok_at: float | None = None  # wall-clock time of last successful call
         self.last_error: str | None = None
+        self.requests_ok = 0
+        self.requests_failed = 0
+        self.last_latency_ms: float | None = None
         self._timeout = aiohttp.ClientTimeout(total=config.timeout or settings.request_timeout)
         self._session: aiohttp.ClientSession | None = None
         self._search_cache: TTLCache[list[SearchResult]] = TTLCache(settings.cache_ttl)
@@ -54,11 +57,15 @@ class ApiProvider(BaseProvider):
         return self._session
 
     async def _get_json(self, path: str, params: dict[str, str] | None = None) -> list[Any]:
+        started = time.perf_counter()
         try:
             data = await self._request_json(path, params)
         except ProviderError as exc:
+            self.requests_failed += 1
             self.last_error = f"{time.strftime('%Y-%m-%d %H:%M:%S')} {exc}"
             raise
+        self.requests_ok += 1
+        self.last_latency_ms = (time.perf_counter() - started) * 1000
         self.last_ok_at = time.time()
         return data
 

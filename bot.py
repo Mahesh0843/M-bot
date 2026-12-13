@@ -17,8 +17,10 @@ from telegram.ext import Application, ContextTypes, PersistenceInput, PicklePers
 import handlers
 from access_policy import AccessPolicy
 from config import ConfigError, Settings
-from providers import get_provider
+from monitoring import MonitorServer, setup_logging
+from providers import MultiProvider, get_provider
 from storage import StateStore
+from version import __version__
 
 log = logging.getLogger("bot")
 
@@ -41,15 +43,16 @@ ADMIN_COMMANDS = USER_COMMANDS + [
 ]
 
 
-async def notify_admins(app: Application, text: str) -> None:
-    """Send an HTML message to every admin, at most once per ALERT_INTERVAL_SECONDS."""
+async def notify_admins(app: Application, text: str, key: str = "error") -> None:
+    """Send an HTML message to every admin, at most once per ALERT_INTERVAL_SECONDS per key."""
     settings: Settings = app.bot_data["settings"]
     if not settings.admin_alerts or not settings.admin_ids:
         return
     now = time.monotonic()
-    if now - app.bot_data.get("last_alert_at", -ALERT_INTERVAL_SECONDS) < ALERT_INTERVAL_SECONDS:
+    last = app.bot_data.setdefault("last_alert_at", {})
+    if now - last.get(key, -ALERT_INTERVAL_SECONDS) < ALERT_INTERVAL_SECONDS:
         return
-    app.bot_data["last_alert_at"] = now
+    last[key] = now
     for admin_id in settings.admin_ids:
         try:
             await app.bot.send_message(admin_id, text, parse_mode=ParseMode.HTML)
@@ -78,6 +81,18 @@ async def on_error(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
         log.exception("Failed to send admin alert")
 
 
+def make_status_alert(app: Application):
+    async def on_status_change(provider, paused: bool, detail: str) -> None:
+        name = html.escape(provider.label)
+        if paused:
+            text = f"🔴 <b>Provider paused</b>: {name}\n<code>{html.escape(detail)[:300]}</code>"
+        else:
+            text = f"🟢 <b>Provider recovered</b>: {name}"
+        await notify_admins(app, text, key=f"provider:{provider.name}:{paused}")
+
+    return on_status_change
+
+
 def save_state(app: Application) -> None:
     try:
         if app.bot_data["store"].save():
@@ -93,6 +108,11 @@ async def _autosave(app: Application) -> None:
 
 
 async def post_init(app: Application) -> None:
+    settings: Settings = app.bot_data["settings"]
+    if settings.monitor_port:
+        monitor = MonitorServer(app, settings.monitor_host, settings.monitor_port, settings.metrics_token)
+        await monitor.start()
+        app.bot_data["monitor"] = monitor
     if app.bot_data["store"].path is not None:
         app.bot_data["autosave_task"] = asyncio.create_task(_autosave(app))
     await app.bot.set_my_commands(USER_COMMANDS)
@@ -110,6 +130,9 @@ async def post_shutdown(app: Application) -> None:
         with contextlib.suppress(asyncio.CancelledError):
             await task
     save_state(app)
+    monitor = app.bot_data.pop("monitor", None)
+    if monitor:
+        await monitor.stop()
     await app.bot_data["provider"].close()
 
 
@@ -140,7 +163,10 @@ def build_app(settings: Settings) -> Application:
         store = StateStore(None)
     app = builder.build()
     app.bot_data["settings"] = settings
-    app.bot_data["provider"] = get_provider(settings)
+    provider = get_provider(settings)
+    if isinstance(provider, MultiProvider):
+        provider.on_status_change = make_status_alert(app)
+    app.bot_data["provider"] = provider
     app.bot_data["store"] = store
     app.bot_data["access"] = AccessPolicy(settings, store)
     handlers.register(app)
@@ -151,10 +177,10 @@ def build_app(settings: Settings) -> Application:
 def main() -> None:
     try:
         settings = Settings.from_env()
-        logging.basicConfig(
-            format="%(asctime)s %(name)s %(levelname)s: %(message)s", level=settings.log_level
-        )
-        logging.getLogger("httpx").setLevel(logging.WARNING)  # PTB logs every poll otherwise
+        secrets = [settings.bot_token, settings.api_key, settings.webhook_secret, settings.metrics_token]
+        secrets += [cfg.api_key for cfg in settings.providers]
+        setup_logging(settings.log_level, settings.log_format, secrets)
+        log.info("M-bot %s starting", __version__)
         app = build_app(settings)
         if not settings.admin_ids:
             log.warning("ADMIN_IDS is empty: /stats and /health are disabled and no error alerts are sent")

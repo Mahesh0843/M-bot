@@ -19,6 +19,7 @@ import logging
 import re
 import time
 import unicodedata
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import TypeVar
 
@@ -28,6 +29,9 @@ from providers.base import BaseProvider, ProviderError
 log = logging.getLogger(__name__)
 
 T = TypeVar("T")
+
+# Called as on_status_change(provider, paused, detail) when a breaker opens or a paused provider recovers.
+StatusCallback = Callable[[BaseProvider, bool, str], Awaitable[None]]
 
 _QUALITY_RANK = [
     (re.compile(r"\b(4k|2160p?|uhd)\b", re.I), 0),
@@ -84,11 +88,14 @@ class ProviderState:
     def is_open(self) -> bool:
         return time.monotonic() < self.open_until
 
-    def record_success(self, latency_ms: float) -> None:
+    def record_success(self, latency_ms: float) -> bool:
+        """Returns True if the provider was paused/failing and has now recovered."""
+        recovered = self.open_until > 0
         self.successes += 1
         self.consecutive_failures = 0
         self.open_until = 0.0
         self.last_latency_ms = latency_ms
+        return recovered
 
     def record_failure(self, error: str, threshold: int, cooldown: float) -> bool:
         """Returns True if this failure opened the breaker."""
@@ -99,6 +106,9 @@ class ProviderState:
             self.open_until = time.monotonic() + cooldown
             return True
         return False
+
+    def in_rotation(self) -> bool:
+        return not self.is_open()
 
     def describe(self) -> str:
         if self.is_open():
@@ -119,6 +129,7 @@ class MultiProvider(BaseProvider):
         timeout: float = 20.0,
         breaker_threshold: int = 3,
         breaker_cooldown: float = 60.0,
+        on_status_change: StatusCallback | None = None,
     ) -> None:
         if len(providers) < 2:
             raise ValueError("MultiProvider needs at least two providers")
@@ -128,6 +139,15 @@ class MultiProvider(BaseProvider):
         self.breaker_threshold = breaker_threshold
         self.breaker_cooldown = breaker_cooldown
         self.state = {p.name: ProviderState() for p in providers}
+        self.on_status_change = on_status_change
+
+    async def _notify(self, provider: BaseProvider, paused: bool, detail: str) -> None:
+        if self.on_status_change is None:
+            return
+        try:
+            await self.on_status_change(provider, paused, detail)
+        except Exception:  # noqa: BLE001 - alerts must never break a search
+            log.exception("on_status_change callback failed")
 
     # --- fan-out helper -------------------------------------------------------
 
@@ -138,6 +158,7 @@ class MultiProvider(BaseProvider):
             result = await asyncio.wait_for(coro, self.timeout)
         except (ProviderError, TimeoutError) as exc:
             error = str(exc) or ("timed out" if isinstance(exc, TimeoutError) else type(exc).__name__)
+            log.warning("Provider %s %s failed: %s", provider.name, op, error)
             if state.record_failure(error, self.breaker_threshold, self.breaker_cooldown):
                 log.warning(
                     "Provider %s failed %d times in a row; pausing it for %ss",
@@ -145,9 +166,11 @@ class MultiProvider(BaseProvider):
                     state.consecutive_failures,
                     self.breaker_cooldown,
                 )
-            log.warning("Provider %s %s failed: %s", provider.name, op, error)
+                await self._notify(provider, True, error)
             return False, exc
-        state.record_success((time.perf_counter() - started) * 1000)
+        if state.record_success((time.perf_counter() - started) * 1000):
+            log.info("Provider %s recovered", provider.name)
+            await self._notify(provider, False, "recovered")
         return True, result
 
     async def _fan_out(

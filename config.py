@@ -171,6 +171,10 @@ class Settings:
     aggregate_timeout: float = 20.0
     breaker_threshold: int = 3
     breaker_cooldown: int = 60
+    log_format: str = "text"
+    monitor_port: int = 0  # 0 disables the monitoring HTTP server
+    monitor_host: str = "127.0.0.1"
+    metrics_token: str | None = field(default=None, repr=False)
 
     @classmethod
     def from_env(cls, *, require_token: bool = True) -> Settings:
@@ -206,6 +210,14 @@ class Settings:
         if access_mode == "private" and not admin_ids:
             raise ConfigError("ACCESS_MODE=private requires at least one ADMIN_IDS entry")
         health_path = _health_path(os.getenv("HEALTH_PATH"))
+        log_format = (os.getenv("LOG_FORMAT") or cls.log_format).strip().lower()
+        if log_format not in ("text", "json"):
+            raise ConfigError(f"LOG_FORMAT must be text or json, got {log_format!r}")
+        monitor_port = _int("MONITOR_PORT", cls.monitor_port, minimum=0)
+        if monitor_port > 65535:
+            raise ConfigError("MONITOR_PORT must be <= 65535")
+        if monitor_port and webhook_url and monitor_port == _int("PORT", cls.port):
+            raise ConfigError("MONITOR_PORT must differ from PORT in webhook mode")
 
         return cls(
             bot_token=token,
@@ -234,6 +246,10 @@ class Settings:
             aggregate_timeout=_float("AGGREGATE_TIMEOUT", cls.aggregate_timeout),
             breaker_threshold=_int("BREAKER_THRESHOLD", cls.breaker_threshold),
             breaker_cooldown=_int("BREAKER_COOLDOWN", cls.breaker_cooldown),
+            log_format=log_format,
+            monitor_port=monitor_port,
+            monitor_host=(os.getenv("MONITOR_HOST") or cls.monitor_host).strip(),
+            metrics_token=os.getenv("METRICS_TOKEN") or None,
         )
 
     def provider_configs(self) -> tuple[ProviderConfig, ...]:

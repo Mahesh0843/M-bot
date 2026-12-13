@@ -6,13 +6,14 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
-_COUNTERS = ("searches", "empty_searches", "link_lookups", "provider_errors", "denied", "errors")
+_COUNTERS = ("updates", "searches", "empty_searches", "link_lookups", "provider_errors", "denied", "errors")
 
 
 @dataclass
 class Stats:
     started_at: float = field(default_factory=time.time)  # this process
     since: float = field(default_factory=time.time)  # first ever start (persisted)
+    updates: int = 0
     searches: int = 0
     empty_searches: int = 0
     link_lookups: int = 0

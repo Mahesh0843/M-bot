@@ -32,6 +32,7 @@ def _command(update: Update) -> str | None:
 
 async def access_gate(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Registered in group -1. Raises ApplicationHandlerStop to block an update."""
+    get_stats(context).updates += 1
     access = get_access(context)
     user = update.effective_user
     uid = user.id if user else None
