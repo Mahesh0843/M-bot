@@ -8,7 +8,14 @@ from telegram import Update
 from telegram.constants import ChatAction, ParseMode
 from telegram.ext import ContextTypes
 
-from handlers.common import SESSION_KEY, SearchSession, get_provider, get_settings, results_text
+from handlers.common import (
+    SESSION_KEY,
+    SearchSession,
+    get_provider,
+    get_settings,
+    get_stats,
+    results_text,
+)
 from keyboards import page_count, results_keyboard
 from providers import ProviderError
 
@@ -33,15 +40,19 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         return
     context.user_data["last_search_at"] = now
 
+    stats = get_stats(context)
+    stats.searches += 1
     await message.chat.send_action(ChatAction.TYPING)
     try:
         results = await get_provider(context).search(query)
     except ProviderError as exc:
+        stats.provider_errors += 1
         log.warning("Search failed for %r: %s", query, exc)
         await message.reply_text("⚠️ The search service is unavailable. Please try again later.")
         return
 
     if not results:
+        stats.empty_searches += 1
         await message.reply_text(f"No results for “{html.escape(query)}”.", parse_mode=ParseMode.HTML)
         return
 

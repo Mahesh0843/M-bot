@@ -15,3 +15,12 @@ class SearchResult:
 class Link:
     quality: str
     url: str
+
+
+@dataclass(frozen=True)
+class HealthReport:
+    """Result of a provider health check. ok=None means 'not checked'."""
+
+    ok: bool | None
+    detail: str
+    latency_ms: float | None = None

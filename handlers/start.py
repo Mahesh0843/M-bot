@@ -7,7 +7,7 @@ HELP_TEXT = (
     "Send me a movie name and I'll search for it.\n\n"
     "• Tap a title to see the available options.\n"
     "• Use ◀ Prev / Next ▶ to page through results.\n\n"
-    "Commands: /start, /help"
+    "Commands: /start, /help, /whoami"
 )
 
 

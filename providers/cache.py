@@ -53,5 +53,8 @@ class TTLCache(Generic[T]):
             if not lock.locked():
                 self._locks.pop(key, None)
 
+    def __len__(self) -> int:
+        return len(self._data)
+
     def clear(self) -> None:
         self._data.clear()

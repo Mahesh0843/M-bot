@@ -152,3 +152,30 @@ async def test_cache(provider_for, ttl, expected_calls):
     await p.search("Dune")
     await p.search("dune")
     assert calls["n"] == expected_calls
+
+
+async def test_health_with_path(provider_for):
+    app = web.Application()
+    app.router.add_get("/health", respond([]))
+    p = await provider_for(app, health_path="/health")
+    report = await p.health()
+    assert report.ok is True and "HTTP 200" in report.detail and report.latency_ms is not None
+
+
+async def test_health_without_path_uses_history(provider_for):
+    calls = {"n": 0}
+
+    async def search(request):
+        calls["n"] += 1
+        return web.Response(status=404) if calls["n"] > 1 else web.json_response([])
+
+    app = web.Application()
+    app.router.add_get("/search", search)
+    p = await provider_for(app, cache_ttl=0)
+    assert (await p.health()).ok is None
+    await p.search("a")
+    assert (await p.health()).ok is True and p.last_ok_at is not None
+    with pytest.raises(ProviderError):
+        await p.search("b")
+    assert "404" in p.last_error
+    assert p.cache_size() == 0

@@ -9,7 +9,7 @@ from urllib.parse import quote
 import aiohttp
 
 from config import Settings
-from models import Link, SearchResult
+from models import HealthReport, Link, SearchResult
 from providers.base import BaseProvider, ProviderError
 from providers.cache import TTLCache
 
@@ -34,6 +34,9 @@ class ApiProvider(BaseProvider):
         self.search_path = settings.search_path
         self.links_path = settings.links_path
         self.api_key = settings.api_key
+        self.health_path = settings.health_path
+        self.last_ok_at: float | None = None  # wall-clock time of last successful call
+        self.last_error: str | None = None
         self._timeout = aiohttp.ClientTimeout(total=settings.request_timeout)
         self._session: aiohttp.ClientSession | None = None
         self._search_cache: TTLCache[list[SearchResult]] = TTLCache(settings.cache_ttl)
@@ -48,6 +51,15 @@ class ApiProvider(BaseProvider):
         return self._session
 
     async def _get_json(self, path: str, params: dict[str, str] | None = None) -> list[Any]:
+        try:
+            data = await self._request_json(path, params)
+        except ProviderError as exc:
+            self.last_error = f"{time.strftime('%Y-%m-%d %H:%M:%S')} {exc}"
+            raise
+        self.last_ok_at = time.time()
+        return data
+
+    async def _request_json(self, path: str, params: dict[str, str] | None = None) -> list[Any]:
         url = f"{self.base_url}{path}"
         last_error: Exception | None = None
         for attempt in range(1, self.max_attempts + 1):
@@ -91,6 +103,33 @@ class ApiProvider(BaseProvider):
             return parse_links(await self._get_json(path))
 
         return await self._links_cache.get_or_set(str(movie_id), fetch)
+
+    async def health(self) -> HealthReport:
+        """GET HEALTH_PATH once (no retries, no cache). Without it, report recent call history."""
+        if not self.health_path:
+            if self.last_error is None and self.last_ok_at is not None:
+                return HealthReport(ok=True, detail="Last API call succeeded (no HEALTH_PATH set).")
+            if self.last_ok_at is None and self.last_error is None:
+                return HealthReport(ok=None, detail="No API calls yet and no HEALTH_PATH set.")
+            return HealthReport(ok=None, detail="No HEALTH_PATH set; see last success/error below.")
+        started = time.perf_counter()
+        try:
+            async with self._get_session().get(f"{self.base_url}{self.health_path}") as resp:
+                latency = (time.perf_counter() - started) * 1000
+                ok = 200 <= resp.status < 300
+                return HealthReport(
+                    ok=ok, detail=f"GET {self.health_path} -> HTTP {resp.status}", latency_ms=latency
+                )
+        except (aiohttp.ClientError, TimeoutError) as exc:
+            latency = (time.perf_counter() - started) * 1000
+            return HealthReport(
+                ok=False,
+                detail=f"GET {self.health_path} failed: {exc or type(exc).__name__}",
+                latency_ms=latency,
+            )
+
+    def cache_size(self) -> int:
+        return len(self._search_cache) + len(self._links_cache)
 
     async def close(self) -> None:
         if self._session and not self._session.closed:

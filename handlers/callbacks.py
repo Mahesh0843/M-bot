@@ -12,6 +12,7 @@ from handlers.common import (
     SearchSession,
     get_provider,
     get_settings,
+    get_stats,
     results_text,
     safe_edit,
 )
@@ -66,9 +67,12 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     await query.message.chat.send_action(ChatAction.TYPING)
 
     title = html.escape(item.title)
+    stats = get_stats(context)
+    stats.link_lookups += 1
     try:
         links = await get_provider(context).get_links(item.id)
     except ProviderError as exc:
+        stats.provider_errors += 1
         log.warning("get_links failed for %r: %s", item.id, exc)
         await safe_edit(
             query,

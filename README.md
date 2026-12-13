@@ -41,6 +41,25 @@ Then send `sample` or `sintel` to your bot.
 | `WEBHOOK_PATH` | `/webhook` | Webhook path |
 | `WEBHOOK_SECRET` | – | Secret token that Telegram echoes back on each webhook request |
 | `PORT` | `8080` | Port the webhook server listens on |
+| `ADMIN_IDS` | – | Admin Telegram user IDs, comma-separated |
+| `ACCESS_MODE` | `public` | `public` lets anyone use the bot; `private` admits only admins and allowlisted users |
+| `ALLOWED_USER_IDS` | – | Extra users allowed when `ACCESS_MODE=private` |
+| `ADMIN_ALERTS` | `true` | Send unhandled errors to admins on Telegram, at most 1 per minute |
+| `HEALTH_PATH` | – | API endpoint that `/health` checks, e.g. `/health` |
+
+## Admin and access control
+1. Send `/whoami` to your bot to get your numeric Telegram ID.
+2. Put it in `.env` as `ADMIN_IDS=<your id>` and restart the bot.
+
+Admins get:
+- `/stats`: uptime, users seen, searches, link lookups, errors, denied users, cache size. The counters reset on restart.
+- `/health`: the provider and API host, plus a live check of `HEALTH_PATH` if it's set. It also shows the last API success and the last API error.
+- **Error alerts**: unhandled exceptions are sent to each admin by DM, at most one per minute.
+- A command menu that includes `/stats` and `/health`. Each admin must `/start` the bot once to see it.
+
+To make the bot private, set `ACCESS_MODE=private`. After that, only `ADMIN_IDS` and `ALLOWED_USER_IDS` can use it. Everyone else is told the bot is private and shown their ID, which they can send you to be added. `/whoami` always works.
+
+Access checks run in a handler group (`-1`) before every other handler, in `handlers/access.py`.
 
 ### Expected API
 ```
@@ -55,7 +74,9 @@ bot.py                 entry point: builds the Application, polling or webhook
 config.py              Settings loaded from the environment, with validation
 models.py              SearchResult, Link
 keyboards.py           inline keyboards and callback-data formats
-handlers/              start, search, callbacks (pagination, links, back)
+handlers/              access (gate + admin_only), admin (/stats, /health, /whoami),
+                       start, search, callbacks (pagination, links, back)
+stats.py               in-memory usage counters
 providers/
   base.py              BaseProvider interface + ProviderError
   api_provider.py      REST implementation (aiohttp, retries, cache)
@@ -70,6 +91,7 @@ tests/                 pytest suite
    ```python
    from models import Link, SearchResult
    from providers.base import BaseProvider
+
 
    class MyProvider(BaseProvider):
        def __init__(self, settings): ...

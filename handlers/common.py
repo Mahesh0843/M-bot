@@ -11,6 +11,7 @@ from telegram.ext import ContextTypes
 from config import Settings
 from models import SearchResult
 from providers import BaseProvider
+from stats import Stats
 
 SESSION_KEY = "search"
 
@@ -28,6 +29,10 @@ class SearchSession:
 
 def get_provider(context: ContextTypes.DEFAULT_TYPE) -> BaseProvider:
     return context.application.bot_data["provider"]
+
+
+def get_stats(context: ContextTypes.DEFAULT_TYPE) -> Stats:
+    return context.application.bot_data["stats"]
 
 
 def get_settings(context: ContextTypes.DEFAULT_TYPE) -> Settings:

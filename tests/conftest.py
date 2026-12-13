@@ -10,12 +10,14 @@ from aiohttp.test_utils import TestServer
 from config import Settings
 from models import Link, SearchResult
 from providers.base import BaseProvider, ProviderError
+from stats import Stats
 
 
 @pytest.fixture
 def settings_factory():
     def make(base_url: str = "http://api.test", **kw) -> Settings:
-        return Settings(bot_token="x", api_base_url=base_url, **kw)
+        kw.setdefault("bot_token", "x")
+        return Settings(api_base_url=base_url, **kw)
 
     return make
 
@@ -65,26 +67,35 @@ def fake_provider():
 
 @pytest.fixture
 def make_context(settings_factory):
-    def make(provider, per_page: int = 5):
-        settings = settings_factory(results_per_page=per_page)
-        app = SimpleNamespace(bot_data={"provider": provider, "settings": settings})
+    def make(provider, per_page: int = 5, **settings_kw):
+        settings = settings_factory(results_per_page=per_page, **settings_kw)
+        app = SimpleNamespace(bot_data={"provider": provider, "settings": settings, "stats": Stats()})
         return SimpleNamespace(application=app, user_data={})
 
     return make
 
 
-def make_message_update(text: str):
+def make_user(uid: int = 42):
+    return SimpleNamespace(id=uid, first_name="Ann")
+
+
+def make_message_update(text: str, uid: int = 42):
     message = MagicMock()
     message.text = text
     message.reply_text = AsyncMock()
+    message.reply_html = AsyncMock()
     message.chat.send_action = AsyncMock()
-    return SimpleNamespace(message=message, effective_user=SimpleNamespace(first_name="Ann"))
+    return SimpleNamespace(
+        message=message, effective_message=message, effective_user=make_user(uid), callback_query=None
+    )
 
 
-def make_callback_update(data: str):
+def make_callback_update(data: str, uid: int = 42):
     query = MagicMock()
     query.data = data
     query.answer = AsyncMock()
     query.edit_message_text = AsyncMock()
     query.message.chat.send_action = AsyncMock()
-    return SimpleNamespace(callback_query=query)
+    return SimpleNamespace(
+        callback_query=query, effective_message=query.message, effective_user=make_user(uid), message=None
+    )
