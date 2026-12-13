@@ -8,7 +8,7 @@ from urllib.parse import quote
 
 import aiohttp
 
-from config import Settings
+from config import ProviderConfig, Settings
 from models import HealthReport, Link, SearchResult
 from providers.base import BaseProvider, ProviderError
 from providers.cache import TTLCache
@@ -29,15 +29,21 @@ class ApiProvider(BaseProvider):
     max_attempts = 3
     backoff_base = 0.5  # seconds; doubles each retry
 
-    def __init__(self, settings: Settings) -> None:
-        self.base_url = settings.api_base_url.rstrip("/")
-        self.search_path = settings.search_path
-        self.links_path = settings.links_path
-        self.api_key = settings.api_key
-        self.health_path = settings.health_path
+    def __init__(self, settings: Settings, config: ProviderConfig | None = None) -> None:
+        config = config or settings.provider_configs()[0]
+        self.name = config.name
+        self.label = config.display_name
+        self.base_url = config.base_url.rstrip("/")
+        self.search_path = config.search_path
+        self.links_path = config.links_path
+        self.api_key = config.api_key
+        self.health_path = config.health_path
         self.last_ok_at: float | None = None  # wall-clock time of last successful call
         self.last_error: str | None = None
-        self._timeout = aiohttp.ClientTimeout(total=settings.request_timeout)
+        self.requests_ok = 0
+        self.requests_failed = 0
+        self.last_latency_ms: float | None = None
+        self._timeout = aiohttp.ClientTimeout(total=config.timeout or settings.request_timeout)
         self._session: aiohttp.ClientSession | None = None
         self._search_cache: TTLCache[list[SearchResult]] = TTLCache(settings.cache_ttl)
         self._links_cache: TTLCache[list[Link]] = TTLCache(settings.cache_ttl)
@@ -51,11 +57,15 @@ class ApiProvider(BaseProvider):
         return self._session
 
     async def _get_json(self, path: str, params: dict[str, str] | None = None) -> list[Any]:
+        started = time.perf_counter()
         try:
             data = await self._request_json(path, params)
         except ProviderError as exc:
+            self.requests_failed += 1
             self.last_error = f"{time.strftime('%Y-%m-%d %H:%M:%S')} {exc}"
             raise
+        self.requests_ok += 1
+        self.last_latency_ms = (time.perf_counter() - started) * 1000
         self.last_ok_at = time.time()
         return data
 

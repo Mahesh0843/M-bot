@@ -27,9 +27,12 @@ CALLBACK_PATTERN = r"^(p|m|b):\d+(:\d+)?$"
 
 def _session_for(context: ContextTypes.DEFAULT_TYPE, sid: int) -> SearchSession | None:
     session = context.user_data.get(SESSION_KEY)
-    if isinstance(session, SearchSession) and session.sid == sid:
-        return session
-    return None
+    if not isinstance(session, SearchSession) or session.sid != sid:
+        return None
+    if session.is_expired(get_settings(context).session_ttl):
+        context.user_data.pop(SESSION_KEY, None)
+        return None
+    return session
 
 
 async def on_noop(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:

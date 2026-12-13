@@ -80,7 +80,7 @@ async def test_gate_allows_admin_and_allowlisted(make_context, fake_provider):
     ctx = private_ctx(make_context, fake_provider)
     for uid in (ADMIN, FRIEND):
         await access_gate(make_message_update("dune", uid=uid), ctx)  # does not raise
-    assert ctx.application.bot_data["stats"].users == {ADMIN, FRIEND}
+    assert ctx.application.bot_data["store"].stats.users == {ADMIN, FRIEND}
 
 
 async def test_gate_blocks_stranger_message(make_context, fake_provider):
@@ -90,7 +90,7 @@ async def test_gate_blocks_stranger_message(make_context, fake_provider):
         await access_gate(upd, ctx)
     text = upd.message.reply_html.call_args.args[0]
     assert "private" in text and str(STRANGER) in text
-    stats = ctx.application.bot_data["stats"]
+    stats = ctx.application.bot_data["store"].stats
     assert stats.denied == 1 and stats.denied_users == {STRANGER}
 
 
@@ -149,9 +149,10 @@ async def test_health_reports_provider_check(make_context, fake_provider):
         return HealthReport(ok=True, detail="GET /health -> HTTP 200", latency_ms=12.3)
 
     fake_provider.health = healthy
+    fake_provider.base_url = "https://api.test"
     ctx = private_ctx(make_context, fake_provider)
     upd = make_message_update("/health", uid=ADMIN)
     await health_cmd(upd, ctx)
     text = upd.message.reply_html.call_args.args[0]
-    assert "✅ GET /health -&gt; HTTP 200 (12 ms)" in text
+    assert "Check: ✅ GET /health -&gt; HTTP 200 (12 ms)" in text
     assert "api.test" in text

@@ -1,0 +1,23 @@
+# Example Prometheus scrape config (add under scrape_configs:).
+scrape_configs:
+  - job_name: m-bot
+    metrics_path: /metrics
+    # Only if METRICS_TOKEN is set:
+    authorization:
+      type: Bearer
+      credentials: replace-with-METRICS_TOKEN
+    static_configs:
+      - targets: ["m-bot-host:9090"]   # MONITOR_HOST=0.0.0.0 on the bot
+
+# Example alert rules (rules file):
+# groups:
+#   - name: m-bot
+#     rules:
+#       - alert: MBotDown
+#         expr: up{job="m-bot"} == 0 or mbot_up == 0
+#         for: 2m
+#       - alert: MBotProviderPaused
+#         expr: mbot_provider_in_rotation == 0
+#         for: 5m
+#       - alert: MBotErrors
+#         expr: increase(mbot_errors_total[15m]) > 5

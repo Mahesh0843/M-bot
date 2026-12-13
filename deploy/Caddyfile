@@ -1,0 +1,11 @@
+# Webhook mode behind Caddy (automatic HTTPS).
+# .env:  WEBHOOK_URL=https://bot.example.com  WEBHOOK_PATH=/webhook  WEBHOOK_SECRET=<random>  PORT=8080
+bot.example.com {
+	# Only the webhook path is forwarded; everything else gets 404.
+	handle /webhook* {
+		reverse_proxy 127.0.0.1:8080
+	}
+	handle {
+		respond 404
+	}
+}

@@ -18,3 +18,16 @@ jobs:
       - run: ruff check .
       - run: ruff format --check .
       - run: pytest -q
+      - name: Preflight smoke test against the mock API
+        run: |
+          python scripts/mock_api.py --port 8081 &
+          for i in $(seq 1 20); do curl -fs "http://127.0.0.1:8081/search?query=x" >/dev/null && break; sleep 0.5; done
+          API_BASE_URL=http://127.0.0.1:8081 PERSISTENCE=false \
+            python bot.py --check --query sintel --skip-telegram
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t m-bot:ci .
+      - run: docker run --rm m-bot:ci python bot.py --version

@@ -9,6 +9,7 @@ from telegram.constants import ChatAction, ParseMode
 from telegram.ext import ContextTypes
 
 from handlers.common import (
+    MAX_STORED_RESULTS,
     SESSION_KEY,
     SearchSession,
     get_provider,
@@ -34,8 +35,8 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         await message.reply_text(f"Please keep searches under {MAX_QUERY_LENGTH} characters.")
         return
 
-    now = time.monotonic()
-    if now - context.user_data.get("last_search_at", 0.0) < COOLDOWN_SECONDS:
+    now = time.time()  # wall clock: user_data is persisted across restarts
+    if 0 <= now - context.user_data.get("last_search_at", 0.0) < COOLDOWN_SECONDS:
         await message.reply_text("⏳ Slow down a little, then try again.")
         return
     context.user_data["last_search_at"] = now
@@ -58,12 +59,12 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
     sid = context.user_data.get("next_sid", 1)
     context.user_data["next_sid"] = sid + 1
-    session = SearchSession(sid=sid, query=query, results=results)
+    session = SearchSession(sid=sid, query=query, results=results[:MAX_STORED_RESULTS])
     context.user_data[SESSION_KEY] = session
 
     per_page = get_settings(context).results_per_page
     await message.reply_text(
-        results_text(session, page_count(len(results), per_page)),
-        reply_markup=results_keyboard(results, sid, 0, per_page),
+        results_text(session, page_count(len(session.results), per_page)),
+        reply_markup=results_keyboard(session.results, sid, 0, per_page),
         parse_mode=ParseMode.HTML,
     )

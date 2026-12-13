@@ -1,0 +1,33 @@
+# systemd unit for running M-bot without Docker.
+# Install: see DEPLOY.md ("Option B: systemd").
+[Unit]
+Description=M-bot Telegram movie search bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=mbot
+Group=mbot
+WorkingDirectory=/opt/m-bot
+EnvironmentFile=/opt/m-bot/.env
+Environment=DATA_DIR=/opt/m-bot/data
+ExecStart=/opt/m-bot/.venv/bin/python bot.py
+Restart=always
+RestartSec=5
+# Telegram allows only one polling process per token; give the old one time to stop.
+TimeoutStopSec=20
+
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/m-bot/data
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

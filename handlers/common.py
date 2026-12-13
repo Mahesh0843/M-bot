@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import html
+import time
 from dataclasses import dataclass, field
 
 from telegram import CallbackQuery, InlineKeyboardMarkup
@@ -8,12 +9,15 @@ from telegram.constants import ParseMode
 from telegram.error import BadRequest
 from telegram.ext import ContextTypes
 
+from access_policy import AccessPolicy
 from config import Settings
 from models import SearchResult
 from providers import BaseProvider
 from stats import Stats
+from storage import StateStore
 
 SESSION_KEY = "search"
+MAX_STORED_RESULTS = 50  # keeps persisted sessions small
 
 
 @dataclass
@@ -24,15 +28,27 @@ class SearchSession:
     query: str
     results: list[SearchResult]
     page: int = 0
-    links_title: str | None = field(default=None)
+    created_at: float = field(default_factory=time.time)
+
+    def is_expired(self, ttl: int) -> bool:
+        age = time.time() - getattr(self, "created_at", 0.0)
+        return age > ttl or age < 0
 
 
 def get_provider(context: ContextTypes.DEFAULT_TYPE) -> BaseProvider:
     return context.application.bot_data["provider"]
 
 
+def get_store(context: ContextTypes.DEFAULT_TYPE) -> StateStore:
+    return context.application.bot_data["store"]
+
+
 def get_stats(context: ContextTypes.DEFAULT_TYPE) -> Stats:
-    return context.application.bot_data["stats"]
+    return get_store(context).stats
+
+
+def get_access(context: ContextTypes.DEFAULT_TYPE) -> AccessPolicy:
+    return context.application.bot_data["access"]
 
 
 def get_settings(context: ContextTypes.DEFAULT_TYPE) -> Settings:

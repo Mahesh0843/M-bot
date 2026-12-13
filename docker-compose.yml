@@ -3,6 +3,22 @@ services:
     build: .
     env_file: .env
     restart: unless-stopped
-    # Only needed for webhook mode:
+    volumes:
+      # Persists state.json (access lists, stats) and sessions.pickle across restarts.
+      # Named volume: no host permission issues with the non-root container user.
+      - bot-data:/app/data
+    # Webhook mode: publish PORT (put a TLS reverse proxy in front).
     # ports:
     #   - "8080:8080"
+    # Monitoring: /healthz, /readyz, /metrics. Set MONITOR_HOST=0.0.0.0 in .env to reach it
+    # from outside the container; keep it bound to localhost on the host, or set METRICS_TOKEN.
+    # ports:
+    #   - "127.0.0.1:9090:9090"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+volumes:
+  bot-data:

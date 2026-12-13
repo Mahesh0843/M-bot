@@ -9,13 +9,14 @@ from collections.abc import Awaitable, Callable
 from telegram import Update
 from telegram.ext import ApplicationHandlerStop, ContextTypes
 
-from handlers.common import get_settings, get_stats
+from handlers.common import get_access, get_stats
 
 log = logging.getLogger(__name__)
 
 # Commands anyone may use even when the bot is private (so they can find their ID).
 OPEN_COMMANDS = frozenset({"/whoami"})
 
+BLOCKED_TEXT = "🚫 You don't have access to this bot."
 PRIVATE_TEXT = (
     "🔒 This bot is private.\nYour Telegram ID is <code>{uid}</code>; send it to the bot admin to get access."
 )
@@ -31,11 +32,12 @@ def _command(update: Update) -> str | None:
 
 async def access_gate(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Registered in group -1. Raises ApplicationHandlerStop to block an update."""
-    settings = get_settings(context)
+    get_stats(context).updates += 1
+    access = get_access(context)
     user = update.effective_user
     uid = user.id if user else None
 
-    if settings.is_allowed(uid):
+    if access.is_allowed(uid):
         get_stats(context).users.add(uid)
         return
     if uid is None:
@@ -47,10 +49,13 @@ async def access_gate(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     stats.denied += 1
     stats.denied_users.add(uid)
     log.info("Denied update from user %s", uid)
+    blocked = access.is_blocked(uid)
     if update.callback_query:
-        await update.callback_query.answer("🔒 This bot is private.", show_alert=True)
+        await update.callback_query.answer(
+            BLOCKED_TEXT if blocked else "🔒 This bot is private.", show_alert=True
+        )
     elif update.effective_message:
-        await update.effective_message.reply_html(PRIVATE_TEXT.format(uid=uid))
+        await update.effective_message.reply_html(BLOCKED_TEXT if blocked else PRIVATE_TEXT.format(uid=uid))
     raise ApplicationHandlerStop
 
 
@@ -61,7 +66,7 @@ def admin_only(func: Handler) -> Handler:
     @functools.wraps(func)
     async def wrapper(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         user = update.effective_user
-        if not get_settings(context).is_admin(user.id if user else None):
+        if not get_access(context).is_admin(user.id if user else None):
             if update.effective_message:
                 await update.effective_message.reply_text("This command is for admins only.")
             return
