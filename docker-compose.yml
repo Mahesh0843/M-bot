@@ -1,0 +1,8 @@
+services:
+  bot:
+    build: .
+    env_file: .env
+    restart: unless-stopped
+    # Only needed for webhook mode:
+    # ports:
+    #   - "8080:8080"

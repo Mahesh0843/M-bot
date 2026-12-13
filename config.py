@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass, field
 
 from dotenv import load_dotenv
@@ -50,6 +51,10 @@ class Settings:
     cache_ttl: int = 300
     results_per_page: int = 5
     log_level: str = "INFO"
+    webhook_url: str | None = None
+    webhook_path: str = "/webhook"
+    webhook_secret: str | None = field(default=None, repr=False)
+    port: int = 8080
 
     @classmethod
     def from_env(cls, *, require_token: bool = True) -> Settings:
@@ -70,6 +75,14 @@ class Settings:
         if "{movie_id}" not in links_path:
             raise ConfigError("LINKS_PATH must contain the {movie_id} placeholder")
 
+        webhook_url = (os.getenv("WEBHOOK_URL") or "").strip().rstrip("/") or None
+        if webhook_url and not webhook_url.startswith("https://"):
+            raise ConfigError("WEBHOOK_URL must be a public https:// URL")
+        webhook_path = "/" + (os.getenv("WEBHOOK_PATH") or cls.webhook_path).strip("/")
+        webhook_secret = os.getenv("WEBHOOK_SECRET") or None
+        if webhook_secret and not re.fullmatch(r"[A-Za-z0-9_-]{1,256}", webhook_secret):
+            raise ConfigError("WEBHOOK_SECRET may only contain A-Z, a-z, 0-9, _ and - (max 256)")
+
         return cls(
             bot_token=token,
             api_base_url=base,
@@ -81,4 +94,8 @@ class Settings:
             cache_ttl=_int("CACHE_TTL", cls.cache_ttl, minimum=0),
             results_per_page=_int("RESULTS_PER_PAGE", cls.results_per_page),
             log_level=(os.getenv("LOG_LEVEL") or cls.log_level).upper(),
+            webhook_url=webhook_url,
+            webhook_path=webhook_path,
+            webhook_secret=webhook_secret,
+            port=_int("PORT", cls.port),
         )

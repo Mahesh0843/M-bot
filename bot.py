@@ -58,7 +58,19 @@ def main() -> None:
         app = build_app(settings)
     except ConfigError as exc:
         raise SystemExit(f"Configuration error: {exc}") from None
-    app.run_polling(allowed_updates=Update.ALL_TYPES)
+    if settings.webhook_url:
+        log.info("Starting webhook on port %d at %s", settings.port, settings.webhook_path)
+        app.run_webhook(
+            listen="0.0.0.0",
+            port=settings.port,
+            url_path=settings.webhook_path.lstrip("/"),
+            webhook_url=f"{settings.webhook_url}{settings.webhook_path}",
+            secret_token=settings.webhook_secret,
+            allowed_updates=Update.ALL_TYPES,
+        )
+    else:
+        log.info("Starting long polling")
+        app.run_polling(allowed_updates=Update.ALL_TYPES)
 
 
 if __name__ == "__main__":
